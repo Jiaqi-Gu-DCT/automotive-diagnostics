@@ -1,0 +1,36 @@
+# CMake 与编译产物
+build*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+/Makefile
+*.o
+*.d
+*.a
+*.so
+*.so.*
+*.out
+*.gcda
+*.gcno
+*.profraw
+*.profdata
+
+# 编辑器、索引与临时文件
+.cache/
+.vscode/
+.idea/
+compile_commands.json
+*.swp
+*.swo
+*~
+*.tmp
+
+# 日志、抓包与崩溃转储
+*.log
+*.pcap
+*.pcapng
+core
+core.*
