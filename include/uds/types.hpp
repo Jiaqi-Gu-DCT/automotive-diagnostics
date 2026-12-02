@@ -36,8 +36,8 @@ enum class Nrc : Byte { // 否定响应码
     ExceededNumberOfAttempts = 0x36,
     RequiredTimeDelayNotExpired = 0x37,
     ResponsePending = 0x78,
-    ServiceNotSupportedInActiveSession = 0x7E,
-    SubFunctionNotSupportedInActiveSession = 0x7F,
+    SubFunctionNotSupportedInActiveSession = 0x7E, // 当前会话不支持该子功能
+    ServiceNotSupportedInActiveSession = 0x7F, // 当前会话不支持该服务
 };
 
 enum class Session : Byte { // 诊断会话：默认、编程、扩展

@@ -59,6 +59,9 @@ TEST_F(UdsCoreTest, ReadsSingleAndMultipleDids) {
 }
 
 TEST_F(UdsCoreTest, RejectsMalformedAndUnsupportedRequests) {
+    // 固定 ISO 14229 码值，防止两个会话相关 NRC 再次写反。
+    EXPECT_EQ(static_cast<Byte>(Nrc::SubFunctionNotSupportedInActiveSession), 0x7E);
+    EXPECT_EQ(static_cast<Byte>(Nrc::ServiceNotSupportedInActiveSession), 0x7F);
     EXPECT_EQ(request({0x99}), makeNegativeResponse(static_cast<ServiceId>(0x99), Nrc::ServiceNotSupported));
     EXPECT_EQ(request({0x22, 0xF1}), makeNegativeResponse(ServiceId::ReadDataByIdentifier,
                                                           Nrc::IncorrectMessageLengthOrInvalidFormat));
@@ -69,8 +72,8 @@ TEST_F(UdsCoreTest, RejectsMalformedAndUnsupportedRequests) {
 }
 
 TEST_F(UdsCoreTest, EnforcesSessionAndSecurityBeforeWriting) {
-    EXPECT_EQ(request({0x2E, 0xF1, 0x90, 'A'}),
-              makeNegativeResponse(ServiceId::WriteDataByIdentifier, Nrc::ServiceNotSupportedInActiveSession));
+    // 7F=负响应SID，2E=原请求SID，最后的7F=当前会话不支持该服务。
+    EXPECT_EQ(request({0x2E, 0xF1, 0x90, 'A'}), Bytes({0x7F, 0x2E, 0x7F}));
     enterExtended();
     EXPECT_EQ(request({0x2E, 0xF1, 0x90, 'A'}),
               makeNegativeResponse(ServiceId::WriteDataByIdentifier, Nrc::SecurityAccessDenied));
