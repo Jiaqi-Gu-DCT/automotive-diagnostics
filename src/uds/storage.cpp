@@ -14,7 +14,7 @@ namespace uds::storage {
 // 计算一段字节的CRC32，用于检查文件是否损坏
 // CRC32是一种32位的检错码：把任意长度的数据算成一个32位整数，收发双方各算一次，值不一致就说明数据在传输/存储中出错了
 std::uint32_t crc32(const Byte* data, std::size_t length) {
-    // ^：按位异或，两位相同为1，不同为0
+    // ^：按位异或，两位相同为0，不同为1
     // &：按位与，两位均为1为1，否则为0
     std::uint32_t crc = 0xFFFFFFFFU;
     for (std::size_t i = 0; i < length; ++i) {
@@ -68,7 +68,8 @@ bool atomicWriteFile(const std::string& path, const Bytes& data, std::string& er
     }
 
     // 2.唯一临时文件：mkstemp原子创建,使得正式文件在写入期间仍保持完整
-    std::string tmpl = path + ".tmp";
+    // mkstemp要求模板末尾必须是6个X，调用成功时会将其替换为随机字符。
+    std::string tmpl = path + ".tmp.XXXXXX";
     int fd = ::mkstemp(tmpl.data());
     if (fd < 0) { error = std::strerror(errno); return false; }
     ::fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -113,9 +114,10 @@ bool atomicWriteFile(const std::string& path, const Bytes& data, std::string& er
     const fs::path parent = destination.parent_path().empty() ? fs::path(".") : destination.parent_path();
     int dfd = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (dfd >= 0) {
-        ::fsync(dfd); 
+        ::fsync(dfd);
         ::close(dfd);
     }
+    return true;
 }
 
 // 对当前文件内容计算CRC32,追加到末尾
