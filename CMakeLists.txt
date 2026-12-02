@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(DIAGNET_BUILD_TESTS "Build diagnet unit and integration tests" ON)
-option(DIAGNET_BUILD_EXAMPLES "Build M1 example programs" ON)
+option(DIAGNET_BUILD_EXAMPLES "Build M1/M2 example programs" ON)
 option(DIAGNET_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 if(DIAGNET_ENABLE_SANITIZERS)
@@ -31,7 +31,22 @@ add_library(diagnet
 
 target_include_directories(diagnet PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(diagnet PUBLIC Threads::Threads)
+
+add_library(uds
+    src/uds/types.cpp
+    src/uds/storage.cpp
+    src/uds/did_store.cpp
+    src/uds/dtc_store.cpp
+    src/uds/security.cpp
+    src/uds/server.cpp
+    src/uds/frame_codec.cpp
+    src/uds/tcp_server.cpp
+    src/uds/tcp_client.cpp
+)
+target_include_directories(uds PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(uds PUBLIC diagnet Threads::Threads)
 target_compile_options(diagnet PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(uds PRIVATE -Wall -Wextra -Wpedantic)
 
 if(DIAGNET_BUILD_EXAMPLES)
     add_executable(m1_tcp_echo_server examples/tcp_echo_server.cpp)
@@ -42,6 +57,12 @@ if(DIAGNET_BUILD_EXAMPLES)
 
     add_executable(m1_udp_echo examples/udp_echo.cpp)
     target_link_libraries(m1_udp_echo PRIVATE diagnet)
+
+    add_executable(m2_ecu examples/m2_ecu.cpp)
+    target_link_libraries(m2_ecu PRIVATE uds)
+
+    add_executable(m2_tester examples/m2_tester.cpp)
+    target_link_libraries(m2_tester PRIVATE uds)
 endif()
 
 if(DIAGNET_BUILD_TESTS)
@@ -56,4 +77,13 @@ if(DIAGNET_BUILD_TESTS)
     target_link_libraries(diagnet_tests PRIVATE diagnet GTest::gtest GTest::gtest_main)
     target_compile_options(diagnet_tests PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME diagnet_tests COMMAND diagnet_tests)
+
+    add_executable(uds_tests
+        tests/test_uds_core.cpp
+        tests/test_uds_storage.cpp
+        tests/test_uds_network.cpp
+    )
+    target_link_libraries(uds_tests PRIVATE uds GTest::gtest GTest::gtest_main)
+    target_compile_options(uds_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME uds_tests COMMAND uds_tests)
 endif()
