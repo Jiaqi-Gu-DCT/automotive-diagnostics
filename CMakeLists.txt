@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(DIAGNET_BUILD_TESTS "Build diagnet unit and integration tests" ON)
-option(DIAGNET_BUILD_EXAMPLES "Build M1/M2 example programs" ON)
+option(DIAGNET_BUILD_EXAMPLES "Build M1/M2/M4 example programs" ON)
 option(DIAGNET_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 if(DIAGNET_ENABLE_SANITIZERS)
@@ -28,9 +28,9 @@ add_library(diagnet
     src/tcp_server.cpp
     src/udp_endpoint.cpp
 )
-
 target_include_directories(diagnet PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(diagnet PUBLIC Threads::Threads)
+target_compile_options(diagnet PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(uds
     src/uds/types.cpp
@@ -45,24 +45,46 @@ add_library(uds
 )
 target_include_directories(uds PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(uds PUBLIC diagnet Threads::Threads)
-target_compile_options(diagnet PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_options(uds PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(isotp
+    src/isotp/codec.cpp
+    src/isotp/transport.cpp
+    src/isotp/socket_can.cpp
+    src/isotp/endpoint.cpp
+)
+target_include_directories(isotp PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(isotp PUBLIC diagnet uds Threads::Threads)
+target_compile_options(isotp PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(doip
+    src/doip/protocol.cpp
+    src/doip/client.cpp
+    src/doip/can_worker.cpp
+    src/doip/gateway.cpp
+)
+target_include_directories(doip PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(doip PUBLIC isotp uds diagnet Threads::Threads)
+target_compile_options(doip PRIVATE -Wall -Wextra -Wpedantic)
 
 if(DIAGNET_BUILD_EXAMPLES)
     add_executable(m1_tcp_echo_server examples/tcp_echo_server.cpp)
     target_link_libraries(m1_tcp_echo_server PRIVATE diagnet)
-
     add_executable(m1_tcp_echo_client examples/tcp_echo_client.cpp)
     target_link_libraries(m1_tcp_echo_client PRIVATE diagnet)
-
     add_executable(m1_udp_echo examples/udp_echo.cpp)
     target_link_libraries(m1_udp_echo PRIVATE diagnet)
-
     add_executable(m2_ecu examples/m2_ecu.cpp)
     target_link_libraries(m2_ecu PRIVATE uds)
-
     add_executable(m2_tester examples/m2_tester.cpp)
     target_link_libraries(m2_tester PRIVATE uds)
+
+    add_executable(m4_gateway examples/m4_gateway.cpp)
+    target_link_libraries(m4_gateway PRIVATE doip)
+    add_executable(m4_can_ecu examples/m4_can_ecu.cpp)
+    target_link_libraries(m4_can_ecu PRIVATE isotp uds)
+    add_executable(m4_tester examples/m4_tester.cpp)
+    target_link_libraries(m4_tester PRIVATE doip)
 endif()
 
 if(DIAGNET_BUILD_TESTS)
@@ -86,4 +108,13 @@ if(DIAGNET_BUILD_TESTS)
     target_link_libraries(uds_tests PRIVATE uds GTest::gtest GTest::gtest_main)
     target_compile_options(uds_tests PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME uds_tests COMMAND uds_tests)
+
+    add_executable(m4_tests
+        tests/test_doip_protocol.cpp
+        tests/test_doip_client.cpp
+        tests/test_isotp.cpp
+    )
+    target_link_libraries(m4_tests PRIVATE doip GTest::gtest GTest::gtest_main)
+    target_compile_options(m4_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME m4_tests COMMAND m4_tests)
 endif()
