@@ -19,6 +19,9 @@ enum class ServiceId : Byte { // UDS服务ID
     ReadDataByIdentifier = 0x22, // 按DID读数据
     SecurityAccess = 0x27, // 安全访问（解锁）
     WriteDataByIdentifier = 0x2E, // 按DID写数据
+    RequestDownload = 0x34, // 请求下载
+    TransferData = 0x36, // 传输数据块
+    RequestTransferExit = 0x37, // 结束数据传输
     TesterPresent = 0x3E, // 保持会话
 };
 
@@ -35,6 +38,10 @@ enum class Nrc : Byte { // 否定响应码
     InvalidKey = 0x35,
     ExceededNumberOfAttempts = 0x36,
     RequiredTimeDelayNotExpired = 0x37,
+    UploadDownloadNotAccepted = 0x70,
+    TransferDataSuspended = 0x71,
+    GeneralProgrammingFailure = 0x72,
+    WrongBlockSequenceCounter = 0x73,
     ResponsePending = 0x78,
     SubFunctionNotSupportedInActiveSession = 0x7E, // 当前会话不支持该子功能
     ServiceNotSupportedInActiveSession = 0x7F, // 当前会话不支持该服务

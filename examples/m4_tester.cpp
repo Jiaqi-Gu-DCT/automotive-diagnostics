@@ -1,7 +1,10 @@
 #include "diagnet/event_loop.hpp"
 #include "diagnet/logger.hpp"
 #include "doip/client.hpp"
+#include "uds/download_client.hpp"
+#include "uds/flash.hpp"
 #include "uds/security.hpp"
+#include "uds/storage.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,6 +13,7 @@
 #include <fcntl.h>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <sys/epoll.h>
@@ -29,7 +33,7 @@ bool parseUnsigned(const std::string& text, std::uint32_t& value, int base = 16)
     char* end = nullptr;
     errno = 0;
     const unsigned long parsed = std::strtoul(text.c_str(), &end, base);
-    if (errno != 0 || end != text.c_str() + text.size()) return false;
+    if (errno != 0 || end != text.c_str() + text.size() || parsed > 0xFFFFFFFFUL) return false;
     value = static_cast<std::uint32_t>(parsed);
     return true;
 }
@@ -67,6 +71,10 @@ private:
             "  write <DID> hex:<bytes>        write raw DID bytes\n"
             "  dtc count|list|supported [mask]\n"
             "  dtc clear [FFFFFF]             clear group/all (extended + unlocked)\n"
+            "  download <file> <address-hex> [stop-after=N] [bad-crc]\n"
+            "                                 download/resume firmware in programming session\n"
+            "  flash status                   read ECU download checkpoint (DID F1A0)\n"
+            "  flash abort                    discard staging image, keep active firmware\n"
             "  tester present|quiet           TesterPresent\n"
             "  keepalive <milliseconds>       periodic quiet TesterPresent\n"
             "  sleep <milliseconds>           scripted delay\n"
@@ -122,6 +130,7 @@ private:
     }
 
     void runNextScript() {
+        if (exitCode_ != 0) { loop_.quit(); return; }
         if (scriptIndex_ < script_.size()) execute(script_[scriptIndex_++]);
         else loop_.quit();
     }
@@ -165,7 +174,17 @@ private:
         }
         std::cout << '\n';
         const auto& response = result.response;
-        if (result.positive() && response[0] == 0x50 && response.size() >= 6) {
+        if (result.positive() && response[0] == 0x62 && response.size() == 22 &&
+            uds::readU16(response.data() + 1) == uds::kFlashStatusDid) {
+            uds::FlashStatus status;
+            if (uds::decodeFlashStatus(uds::Bytes(response.begin() + 3, response.end()), status)) {
+                std::cout << "  flash state=" << static_cast<unsigned>(status.state)
+                          << " address=0x" << std::hex << status.address
+                          << " received=" << std::dec << status.receivedSize << '/' << status.totalSize
+                          << " next-block=" << static_cast<unsigned>(status.nextBlockCounter)
+                          << " crc=0x" << std::hex << status.receivedCrc << std::dec << '\n';
+            }
+        } else if (result.positive() && response[0] == 0x50 && response.size() >= 6) {
             std::cout << "  P2=" << uds::readU16(response.data() + 2)
                       << "ms P2*=" << uds::readU16(response.data() + 4) * 10 << "ms\n";
         } else if (result.positive() && response[0] == 0x62 && response.size() >= 3) {
@@ -183,6 +202,83 @@ private:
                 }
             }
         }
+    }
+
+    void failDownload(const std::string& message) {
+        std::cerr << "Download failed: " << message << '\n';
+        download_.reset();
+        pendingImage_.clear();
+        if (!interactive_) {
+            exitCode_ = 4;
+            loop_.quit();
+        }
+    }
+
+    void sendNextDownloadStep() {
+        if (!download_) return;
+        if (download_->nextOffset() == download_->imageSize()) {
+            sendWithCallback(download_->makeTransferExit(downloadBadCrc_), [this](const doip::ClientResult& result) {
+                printResult(result);
+                if (!result.transportOk()) { failDownload(result.message); return; }
+                std::string error;
+                if (!download_->acceptTransferExit(result.response, error)) { failDownload(error); return; }
+                std::cout << "Firmware committed: " << download_->imageSize()
+                          << " bytes, CRC32=0x" << std::hex << download_->imageCrc() << std::dec << '\n';
+                download_.reset();
+            });
+            return;
+        }
+        if (downloadStopAfter_ != 0 && downloadBlocksThisRun_ >= downloadStopAfter_) {
+            std::cout << "Download paused after " << downloadBlocksThisRun_
+                      << " newly acknowledged block(s); ECU offset=" << download_->nextOffset()
+                      << ", next-block=" << static_cast<unsigned>(download_->nextBlockCounter()) << '\n';
+            download_.reset();
+            return;
+        }
+        sendWithCallback(download_->makeTransferData(), [this](const doip::ClientResult& result) {
+            printResult(result);
+            if (!result.transportOk()) { failDownload(result.message); return; }
+            std::string error;
+            if (!download_->acceptTransferData(result.response, error)) { failDownload(error); return; }
+            ++downloadBlocksThisRun_;
+            if (downloadBlocksThisRun_ % 16 == 0 || download_->nextOffset() == download_->imageSize()) {
+                std::cout << "  progress=" << download_->nextOffset() << '/' << download_->imageSize()
+                          << " next-block=" << static_cast<unsigned>(download_->nextBlockCounter()) << '\n';
+            }
+            sendNextDownloadStep();
+        });
+    }
+
+    void beginDownload() {
+        sendWithCallback({0x22, 0xF1, 0xA0}, [this](const doip::ClientResult& result) {
+            printResult(result);
+            if (!result.transportOk()) { failDownload(result.message); return; }
+            uds::FlashStatus status;
+            if (!result.positive() || result.response.size() != 22 ||
+                uds::readU16(result.response.data() + 1) != uds::kFlashStatusDid ||
+                !uds::decodeFlashStatus(uds::Bytes(result.response.begin() + 3, result.response.end()), status)) {
+                failDownload("cannot decode ECU flash status DID");
+                return;
+            }
+            std::string error;
+            if (!download_->start(std::move(pendingImage_), downloadAddress_, status, error)) {
+                failDownload(error);
+                return;
+            }
+            std::cout << "Download checkpoint: offset=" << download_->nextOffset()
+                      << ", next-block=" << static_cast<unsigned>(download_->nextBlockCounter()) << '\n';
+            sendWithCallback(download_->makeRequestDownload(), [this](const doip::ClientResult& downloadResult) {
+                printResult(downloadResult);
+                if (!downloadResult.transportOk()) { failDownload(downloadResult.message); return; }
+                std::string responseError;
+                if (!download_->acceptRequestDownload(downloadResult.response, responseError)) {
+                    failDownload(responseError);
+                    return;
+                }
+                std::cout << "ECU maxNumberOfBlockLength=" << download_->maxBlockLength() << '\n';
+                sendNextDownloadStep();
+            });
+        });
     }
 
     void execute(const std::string& line) {
@@ -275,6 +371,52 @@ private:
             send(std::move(request));
             return;
         }
+        if (command == "download") {
+            if (download_) { scriptError("A download is already active"); return; }
+            std::string path, addressText;
+            input >> path >> addressText;
+            std::uint32_t address = 0;
+            if (path.empty() || addressText.empty() || !parseUnsigned(addressText, address)) {
+                scriptError("Usage: download <file> <address-hex> [stop-after=N] [bad-crc]");
+                return;
+            }
+            downloadStopAfter_ = 0;
+            downloadBlocksThisRun_ = 0;
+            downloadBadCrc_ = false;
+            std::string option;
+            while (input >> option) {
+                if (option == "bad-crc") {
+                    downloadBadCrc_ = true;
+                } else if (option.rfind("stop-after=", 0) == 0) {
+                    std::uint32_t count = 0;
+                    if (!parseUnsigned(option.substr(11), count, 10) || count == 0) {
+                        scriptError("stop-after must be a positive decimal block count");
+                        return;
+                    }
+                    downloadStopAfter_ = count;
+                } else {
+                    scriptError("Unknown download option: " + option);
+                    return;
+                }
+            }
+            std::string error;
+            if (!uds::storage::readFile(path, pendingImage_, error) || pendingImage_.empty()) {
+                scriptError("Cannot read a non-empty firmware image: " + error);
+                return;
+            }
+            downloadAddress_ = address;
+            download_ = std::make_unique<uds::DownloadClient>();
+            beginDownload();
+            return;
+        }
+        if (command == "flash") {
+            std::string operation;
+            input >> operation;
+            if (operation == "status") send({0x22, 0xF1, 0xA0});
+            else if (operation == "abort") send({0x37, 0xFF});
+            else scriptError("Usage: flash status|abort");
+            return;
+        }
         if (command == "dtc") {
             std::string operation;
             input >> operation;
@@ -337,6 +479,12 @@ private:
         scriptError("Unknown command: " + command + " (try help)");
     }
 
+    std::unique_ptr<uds::DownloadClient> download_;
+    uds::Bytes pendingImage_;
+    std::uint32_t downloadAddress_{0};
+    std::size_t downloadStopAfter_{0};
+    std::size_t downloadBlocksThisRun_{0};
+    bool downloadBadCrc_{false};
     diagnet::EventLoop& loop_;
     doip::Client client_;
     std::uint16_t target_;

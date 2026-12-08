@@ -2,6 +2,7 @@
 #include "diagnet/event_loop.hpp"
 #include "diagnet/logger.hpp"
 #include "doip/gateway.hpp"
+#include "uds/flash.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -75,8 +76,18 @@ int main(int argc, char** argv) {
     gatewayConfig.can.transport.flowControlTimeout = std::chrono::milliseconds(config.getInt("isotp", "fc_timeout_ms", 1000));
     gatewayConfig.can.transport.consecutiveFrameTimeout = std::chrono::milliseconds(config.getInt("isotp", "cf_timeout_ms", 1000));
 
+    uds::FlashConfig flashConfig;
+    flashConfig.baseAddress = static_cast<std::uint32_t>(config.getInt("flash", "base_address", 65536));
+    flashConfig.capacity = static_cast<std::uint32_t>(config.getInt("flash", "capacity", 1048576));
+    flashConfig.maxBlockLength = static_cast<std::size_t>(config.getInt("flash", "max_block_length", 256));
+    flashConfig.directory = dataDir + "/flash";
+    uds::FlashMemory flash(flashConfig);
+    if (!flash.load()) {
+        LOG_WARN("ECU-A flash resume state load failed; starting idle: %s", flash.lastError().c_str());
+    }
+
     diagnet::EventLoop loop;
-    doip::Gateway gateway(loop, dids, dtcs, gatewayConfig, serverConfig);
+    doip::Gateway gateway(loop, dids, dtcs, gatewayConfig, serverConfig, &flash);
     if (!gateway.start()) {
         std::cerr << "Gateway startup failed. Check the TCP port and vcan interface.\n";
         return 1;

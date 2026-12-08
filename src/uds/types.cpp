@@ -79,6 +79,9 @@ const char* serviceName(Byte service) {
         case ServiceId::ReadDataByIdentifier: return "ReadDataByIdentifier";
         case ServiceId::SecurityAccess: return "SecurityAccess";
         case ServiceId::WriteDataByIdentifier: return "WriteDataByIdentifier";
+        case ServiceId::RequestDownload: return "RequestDownload";
+        case ServiceId::TransferData: return "TransferData";
+        case ServiceId::RequestTransferExit: return "RequestTransferExit";
         case ServiceId::TesterPresent: return "TesterPresent";
         default: return "UnknownService";
     }
@@ -98,6 +101,10 @@ const char* nrcName(Nrc nrc) {
         case Nrc::InvalidKey: return "InvalidKey";
         case Nrc::ExceededNumberOfAttempts: return "ExceededNumberOfAttempts";
         case Nrc::RequiredTimeDelayNotExpired: return "RequiredTimeDelayNotExpired";
+        case Nrc::UploadDownloadNotAccepted: return "UploadDownloadNotAccepted";
+        case Nrc::TransferDataSuspended: return "TransferDataSuspended";
+        case Nrc::GeneralProgrammingFailure: return "GeneralProgrammingFailure";
+        case Nrc::WrongBlockSequenceCounter: return "WrongBlockSequenceCounter";
         case Nrc::ResponsePending: return "ResponsePending";
         case Nrc::ServiceNotSupportedInActiveSession: return "ServiceNotSupportedInActiveSession";
         case Nrc::SubFunctionNotSupportedInActiveSession: return "SubFunctionNotSupportedInActiveSession";

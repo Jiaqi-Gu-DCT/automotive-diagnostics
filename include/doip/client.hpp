@@ -92,6 +92,8 @@ private:
     std::chrono::milliseconds ackTimeout_{500};
     std::chrono::milliseconds p2_{1000};
     std::chrono::milliseconds p2Star_{5000};
+    // P2是ECU处理时间，不包含DoIP转发、ISO-TP分帧和流控耗时。
+    std::chrono::milliseconds transportMargin_{1500};
     ConnectCallback connectCallback_;
     IdleCallback idleCallback_;
 };

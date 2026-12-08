@@ -1,5 +1,7 @@
 #include "uds/server.hpp"
 
+#include "uds/flash.hpp"
+
 #include <algorithm>
 
 // M2的中枢
@@ -8,8 +10,9 @@ namespace uds {
 
 // DID和DTC是ECU的共享数据，每条连接都应该拥有独立的安全状态
 UdsServer::UdsServer(DidStore& dids, DtcStore& dtcs, ServerConfig config,
-                     SecurityAccess::SeedGenerator seedGenerator)
-    : dids_(dids), dtcs_(dtcs), config_(config), security_(config.security, std::move(seedGenerator)) {}
+                     SecurityAccess::SeedGenerator seedGenerator, FlashMemory* flash)
+    : dids_(dids), dtcs_(dtcs), config_(config),
+      security_(config.security, std::move(seedGenerator)), flash_(flash) {}
 
 // 协议核心总入口：处理请求
 Bytes UdsServer::handleRequest(const Bytes& request, TimePoint now) {
@@ -35,6 +38,12 @@ Bytes UdsServer::handleRequest(const Bytes& request, TimePoint now) {
             return handleReadDtc(request);
         case ServiceId::ClearDiagnosticInformation: // 0x14，清故障码
             return handleClearDtc(request);
+        case ServiceId::RequestDownload: // 0x34，请求下载
+            return handleRequestDownload(request);
+        case ServiceId::TransferData: // 0x36，传输固件块
+            return handleTransferData(request);
+        case ServiceId::RequestTransferExit: // 0x37，结束传输并校验
+            return handleRequestTransferExit(request);
         case ServiceId::TesterPresent: // 0x3E，保持会话
             return handleTesterPresent(request);
         default:
@@ -162,13 +171,18 @@ Bytes UdsServer::handleReadDid(const Bytes& request) {
     for (std::size_t i = 0; i < count; ++i) {
         // 跳过SID
         const std::uint16_t did = readU16(request.data() + 1 + i * 2);
+        appendU16(payload, did);
+        if (did == kFlashStatusDid && flash_ != nullptr) {
+            const Bytes record = encodeFlashStatus(flash_->status());
+            payload.insert(payload.end(), record.begin(), record.end());
+            continue;
+        }
         Bytes value;
         if (!dids_.read(did, value)) { // 任一个DID读取失败则整个请求失败
             return makeNegativeResponse(ServiceId::ReadDataByIdentifier, Nrc::RequestOutOfRange);
         }
         // value是已存在的DID对应值
 
-        appendU16(payload, did);
         payload.insert(payload.end(), value.begin(), value.end());
     }
     // 正响应格式：62 payload（did1 value1, ...., didn valuen）
@@ -259,6 +273,41 @@ Bytes UdsServer::handleClearDtc(const Bytes& request) {
         return makeNegativeResponse(ServiceId::ClearDiagnosticInformation, Nrc::GeneralReject);
     }
     return makePositiveResponse(ServiceId::ClearDiagnosticInformation);
+}
+
+// M3刷写服务只允许在编程会话执行。
+// 进入编程会话前，M2已强制完成扩展会话与安全解锁；进入后安全位按原规则复位。
+Bytes UdsServer::handleRequestDownload(const Bytes& request) {
+    if (flash_ == nullptr) {
+        return makeNegativeResponse(ServiceId::RequestDownload, Nrc::ServiceNotSupported);
+    }
+    if (session_ != Session::Programming) {
+        return makeNegativeResponse(ServiceId::RequestDownload,
+                                    Nrc::ServiceNotSupportedInActiveSession);
+    }
+    return flash_->requestDownload(request);
+}
+
+Bytes UdsServer::handleTransferData(const Bytes& request) {
+    if (flash_ == nullptr) {
+        return makeNegativeResponse(ServiceId::TransferData, Nrc::ServiceNotSupported);
+    }
+    if (session_ != Session::Programming) {
+        return makeNegativeResponse(ServiceId::TransferData,
+                                    Nrc::ServiceNotSupportedInActiveSession);
+    }
+    return flash_->transferData(request);
+}
+
+Bytes UdsServer::handleRequestTransferExit(const Bytes& request) {
+    if (flash_ == nullptr) {
+        return makeNegativeResponse(ServiceId::RequestTransferExit, Nrc::ServiceNotSupported);
+    }
+    if (session_ != Session::Programming) {
+        return makeNegativeResponse(ServiceId::RequestTransferExit,
+                                    Nrc::ServiceNotSupportedInActiveSession);
+    }
+    return flash_->requestTransferExit(request);
 }
 
 // 0x3E，处理保持会话

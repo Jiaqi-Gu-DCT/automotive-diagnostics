@@ -15,7 +15,8 @@ class UdsTcpServer {
 public:
     UdsTcpServer(diagnet::EventLoop& loop, DidStore& dids, DtcStore& dtcs,
                  std::string bindIp, std::uint16_t port, ServerConfig config = {},
-                 std::size_t maxConnections = 8, SecurityAccess::SeedGenerator seedGenerator = {});
+                 std::size_t maxConnections = 8, SecurityAccess::SeedGenerator seedGenerator = {},
+                 FlashMemory* flash = nullptr);
 
     void start();
     void stop();
@@ -27,8 +28,9 @@ private:
     struct Peer {
         // 
         Peer(diagnet::TcpConnectionPtr connectionValue, DidStore& dids, DtcStore& dtcs,
-             const ServerConfig& config, SecurityAccess::SeedGenerator generator)
-            : connection(std::move(connectionValue)), server(dids, dtcs, config, std::move(generator)) {}
+             const ServerConfig& config, SecurityAccess::SeedGenerator generator, FlashMemory* flash)
+            : connection(std::move(connectionValue)),
+              server(dids, dtcs, config, std::move(generator), flash) {}
 
         diagnet::TcpConnectionPtr connection; // 连接本身
         DirectTcpFrameDecoder decoder; // 处理TCP的粘包/半包
@@ -44,6 +46,7 @@ private:
     ServerConfig config_;
     std::size_t maxConnections_;
     SecurityAccess::SeedGenerator seedGenerator_;
+    FlashMemory* flash_{nullptr};
     diagnet::TcpServer transport_;
     std::unordered_map<int, std::unique_ptr<Peer>> peers_;
     diagnet::TimerId housekeepingTimer_{0};

@@ -3,6 +3,7 @@
 #include "diagnet/logger.hpp"
 #include "isotp/endpoint.hpp"
 #include "uds/server.hpp"
+#include "uds/flash.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -53,7 +54,16 @@ int main(int argc, char** argv) {
     serverConfig.p2StarMs = static_cast<std::uint16_t>(config.getInt("session", "p2_star_ms", 5000));
     serverConfig.security.maxAttempts = static_cast<std::uint32_t>(config.getInt("security", "max_attempts", 3));
     serverConfig.security.lockout = std::chrono::milliseconds(config.getInt("security", "lockout_ms", 10000));
-    uds::UdsServer server(dids, dtcs, serverConfig);
+    uds::FlashConfig flashConfig;
+    flashConfig.baseAddress = static_cast<std::uint32_t>(config.getInt("flash", "base_address", 65536));
+    flashConfig.capacity = static_cast<std::uint32_t>(config.getInt("flash", "capacity", 1048576));
+    flashConfig.maxBlockLength = static_cast<std::size_t>(config.getInt("flash", "max_block_length", 256));
+    flashConfig.directory = dataDir + "/flash";
+    uds::FlashMemory flash(flashConfig);
+    if (!flash.load()) {
+        LOG_WARN("ECU-B flash resume state load failed; starting idle: %s", flash.lastError().c_str());
+    }
+    uds::UdsServer server(dids, dtcs, serverConfig, {}, &flash);
 
     isotp::Config transportConfig;
     transportConfig.rxBlockSize = static_cast<uds::Byte>(config.getInt("isotp", "block_size", 8));

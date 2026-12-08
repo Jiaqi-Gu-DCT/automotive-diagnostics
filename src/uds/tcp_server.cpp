@@ -9,9 +9,10 @@ namespace uds {
 
 UdsTcpServer::UdsTcpServer(diagnet::EventLoop& loop, DidStore& dids, DtcStore& dtcs,
                            std::string bindIp, std::uint16_t port, ServerConfig config,
-                           std::size_t maxConnections, SecurityAccess::SeedGenerator seedGenerator)
+                           std::size_t maxConnections, SecurityAccess::SeedGenerator seedGenerator,
+                           FlashMemory* flash)
     : loop_(loop), dids_(dids), dtcs_(dtcs), config_(config), maxConnections_(maxConnections),
-      seedGenerator_(std::move(seedGenerator)),
+      seedGenerator_(std::move(seedGenerator)), flash_(flash),
       transport_(loop, std::move(bindIp), port) {
     transport_.setConnectionCallback([this](const diagnet::TcpConnectionPtr& connection) {
         onConnection(connection);
@@ -63,7 +64,8 @@ void UdsTcpServer::onConnection(const diagnet::TcpConnectionPtr& connection) {
     }
 
     // 创建Peer，每一个连接一份独立的UdsServer
-    peers_[connection->fd()] = std::make_unique<Peer>(connection, dids_, dtcs_, config_, seedGenerator_);
+    peers_[connection->fd()] = std::make_unique<Peer>(connection, dids_, dtcs_, config_,
+                                                       seedGenerator_, flash_);
     LOG_INFO("UDS peer connected fd=%d", connection->fd());
 }
 

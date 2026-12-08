@@ -10,6 +10,8 @@
 
 namespace uds {
 
+class FlashMemory;
+
 // UDS服务器运行参数配置
 struct ServerConfig {
     std::chrono::milliseconds s3Timeout{5000}; // S3会话超时（毫秒）：非默认会话下，超过5秒没有诊断请求将自动退会默认
@@ -22,7 +24,7 @@ struct ServerConfig {
 class UdsServer {
 public:
     UdsServer(DidStore& dids, DtcStore& dtcs, ServerConfig config = {},
-              SecurityAccess::SeedGenerator seedGenerator = {});
+              SecurityAccess::SeedGenerator seedGenerator = {}, FlashMemory* flash = nullptr);
 
     Bytes handleRequest(const Bytes& request, TimePoint now = std::chrono::steady_clock::now());
     void onTick(TimePoint now = std::chrono::steady_clock::now());
@@ -38,6 +40,9 @@ private:
     Bytes handleWriteDid(const Bytes& request);
     Bytes handleReadDtc(const Bytes& request);
     Bytes handleClearDtc(const Bytes& request);
+    Bytes handleRequestDownload(const Bytes& request);
+    Bytes handleTransferData(const Bytes& request);
+    Bytes handleRequestTransferExit(const Bytes& request);
     Bytes handleTesterPresent(const Bytes& request);
     void expireSessionIfNeeded(TimePoint now);
     bool inExtendedSession() const { return session_ == Session::Extended; }
@@ -46,6 +51,7 @@ private:
     DtcStore& dtcs_;
     ServerConfig config_;
     SecurityAccess security_;
+    FlashMemory* flash_{nullptr}; // 可选M3能力，由ECU进程持有，生命周期覆盖所有连接
     Session session_{Session::Default};
     TimePoint lastActivity_{std::chrono::steady_clock::now()};
     std::size_t sessionTimeouts_{0};

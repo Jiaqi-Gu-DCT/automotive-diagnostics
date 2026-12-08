@@ -50,7 +50,8 @@ struct GatewayStats {
 class Gateway {
 public:
     Gateway(diagnet::EventLoop& loop, uds::DidStore& dids, uds::DtcStore& dtcs,
-            GatewayConfig config, uds::ServerConfig serverConfig = {});
+            GatewayConfig config, uds::ServerConfig serverConfig = {},
+            uds::FlashMemory* flash = nullptr);
     ~Gateway();
 
     bool start();
@@ -63,8 +64,8 @@ private:
     // 每条诊断仪TCP连接一套状态：一个DoIP tester连接在Gateway中的完整会话上下文
     struct Peer {
         Peer(diagnet::TcpConnectionPtr connectionValue, uds::DidStore& dids,
-             uds::DtcStore& dtcs, const uds::ServerConfig& config)
-            : connection(std::move(connectionValue)), server(dids, dtcs, config),
+             uds::DtcStore& dtcs, const uds::ServerConfig& config, uds::FlashMemory* flash)
+            : connection(std::move(connectionValue)), server(dids, dtcs, config, {}, flash),
               lastActivity(std::chrono::steady_clock::now()) {}
 
         diagnet::TcpConnectionPtr connection; // 保存这条TCP连接
@@ -115,6 +116,7 @@ private:
     uds::DtcStore& dtcs_;
     GatewayConfig config_;
     uds::ServerConfig serverConfig_;
+    uds::FlashMemory* flash_{nullptr};
     diagnet::TcpServer transport_;
     CanWorker canWorker_;
     std::unordered_map<int, std::unique_ptr<Peer>> peers_;

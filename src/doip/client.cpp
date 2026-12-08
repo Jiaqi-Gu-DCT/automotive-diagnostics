@@ -277,7 +277,7 @@ void Client::handleAck(const Message& message) {
         return;
     }
     // 需要等待正响应则进入P2阶段
-    armTimeout(p2_);
+    armTimeout(p2_ + transportMargin_);
 }
 
 // 处理真正的UDS响应 收到0x8001后进入
@@ -302,7 +302,7 @@ void Client::handleDiagnostic(const Message& message) {
     // 是NRC三字节负响应且负响应回显的SID匹配（如 7F 22 78），且NRC是0x78
     if (uds::isNegativeResponse(response) && response.size() >= 3 &&
         response[1] == requestService && uds::responseNrc(response) == uds::Nrc::ResponsePending) {
-        armTimeout(p2Star_); // 转为P2*
+        armTimeout(p2Star_ + transportMargin_); // 转为P2*并保留传输余量
         return;
     }
     const bool validPositive = !response.empty() &&

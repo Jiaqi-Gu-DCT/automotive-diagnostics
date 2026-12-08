@@ -13,9 +13,9 @@ namespace doip {
 // 组合M1、M2、CanWorker
 // 网关在DoIP侧是TCP服务端
 Gateway::Gateway(diagnet::EventLoop& loop, uds::DidStore& dids, uds::DtcStore& dtcs,
-                 GatewayConfig config, uds::ServerConfig serverConfig)
+                 GatewayConfig config, uds::ServerConfig serverConfig, uds::FlashMemory* flash)
     : loop_(loop), dids_(dids), dtcs_(dtcs), config_(std::move(config)),
-      serverConfig_(serverConfig), transport_(loop, config_.bindIp, config_.port) {
+      serverConfig_(serverConfig), flash_(flash), transport_(loop, config_.bindIp, config_.port) {
     transport_.setConnectionCallback([this](const diagnet::TcpConnectionPtr& connection) {
         onConnection(connection); // 新TCP连接或连接关闭
     });
@@ -85,7 +85,7 @@ void Gateway::onConnection(const diagnet::TcpConnectionPtr& connection) {
         connection->forceClose();
         return;
     }
-    peers_[connection->fd()] = std::make_unique<Peer>(connection, dids_, dtcs_, serverConfig_); // 每个TCP连接都有自己独立的Peer
+    peers_[connection->fd()] = std::make_unique<Peer>(connection, dids_, dtcs_, serverConfig_, flash_); // 每个TCP连接都有自己独立的Peer
     LOG_INFO("DoIP tester connected fd=%d from %s:%u", connection->fd(),
              connection->peerIp().c_str(), connection->peerPort());
 }

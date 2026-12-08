@@ -7,7 +7,7 @@ namespace {
 
 class FakeServer {
 public:
-    explicit FakeServer(diagnet::EventLoop& loop) : transport_(loop, "127.0.0.1", 0) {
+    explicit FakeServer(diagnet::EventLoop& loop) : loop_(loop), transport_(loop, "127.0.0.1", 0) {
         transport_.setConnectionCallback([this](const diagnet::TcpConnectionPtr& connection) {
             if (connection->connected()) connection_ = connection;
         });
@@ -29,6 +29,7 @@ public:
     bool rejectRouting{false};
     bool rejectDiagnostic{false};
     bool aliveResponseReceived{false};
+    int responseDelayMs{0};
     std::uint16_t lastTarget{0};
 
 private:
@@ -58,11 +59,28 @@ private:
         }
         send(doip::makeDiagnosticAck(doip::PayloadType::DiagnosticPositiveAck,
                                      lastTarget, source, 0x00, request));
-        send(doip::encodeDiagnostic(lastTarget, source, {0x62, 0xF1, 0x90, 'O', 'K'}));
+        uds::Bytes response;
+        if (!request.empty() && request[0] == 0x10 && request.size() >= 2) {
+            response = {0x50, request[1], 0x00, 0x14, 0x00, 0x32}; // P2=20ms, P2*=50ms
+        } else if (!request.empty() && request[0] == 0x36 && request.size() >= 2) {
+            response = {0x76, request[1]};
+        } else {
+            response = {0x62, 0xF1, 0x90, 'O', 'K'};
+        }
+        if (responseDelayMs > 0) {
+            const auto target = lastTarget;
+            loop_.runAfter(std::chrono::milliseconds(responseDelayMs),
+                           [this, target, source, response] {
+                               send(doip::encodeDiagnostic(target, source, response));
+                           });
+        } else {
+            send(doip::encodeDiagnostic(lastTarget, source, response));
+        }
     }
 
     void send(const uds::Bytes& bytes) { connection_->send(bytes.data(), bytes.size()); }
 
+    diagnet::EventLoop& loop_;
     diagnet::TcpServer transport_;
     diagnet::TcpConnectionPtr connection_;
     doip::Decoder decoder_;
@@ -120,6 +138,29 @@ TEST(DoipClient, AnswersAliveCheckWithTesterAddress) {
     loop.runAfter(std::chrono::milliseconds(50), [&] { loop.quit(); });
     loop.loop();
     EXPECT_TRUE(server.aliveResponseReceived);
+}
+
+TEST(DoipClient, KeepsTransportBudgetOutsideEcuP2) {
+    diagnet::EventLoop loop;
+    FakeServer server(loop);
+    doip::Client client(loop);
+    doip::ClientResult result;
+    client.setConnectCallback([&](bool ok, const std::string& error) {
+        ASSERT_TRUE(ok) << error;
+        client.request(0x0002, {0x10, 0x03}, [&](const doip::ClientResult& session) {
+            ASSERT_TRUE(session.positive()) << session.message;
+            server.responseDelayMs = 100; // 大于服务端P2=20ms，小于完整链路预算。
+            client.request(0x0002, {0x36, 0x01, 0xAA}, [&](const doip::ClientResult& value) {
+                result = value;
+                loop.quit();
+            });
+        });
+    });
+    client.connect("127.0.0.1", server.port());
+    loop.runAfter(std::chrono::milliseconds(500), [&] { loop.quit(); });
+    loop.loop();
+    EXPECT_TRUE(result.positive()) << result.message;
+    EXPECT_EQ(result.response, (uds::Bytes{0x76, 0x01}));
 }
 
 TEST(DoipClient, ReportsRoutingActivationRejection) {

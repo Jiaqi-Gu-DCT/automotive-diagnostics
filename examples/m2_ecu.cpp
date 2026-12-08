@@ -2,6 +2,7 @@
 #include "diagnet/event_loop.hpp"
 #include "diagnet/logger.hpp"
 #include "uds/tcp_server.hpp"
+#include "uds/flash.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -62,12 +63,23 @@ int main(int argc, char** argv) {
     serverConfig.security.maxAttempts = static_cast<std::uint32_t>(config.getInt("security", "max_attempts", 3));
     serverConfig.security.lockout = std::chrono::milliseconds(config.getInt("security", "lockout_ms", 10000));
 
+    uds::FlashConfig flashConfig;
+    flashConfig.baseAddress = static_cast<std::uint32_t>(config.getInt("flash", "base_address", 65536));
+    flashConfig.capacity = static_cast<std::uint32_t>(config.getInt("flash", "capacity", 1048576));
+    flashConfig.maxBlockLength = static_cast<std::size_t>(config.getInt("flash", "max_block_length", 256));
+    flashConfig.directory = dataDir + "/flash";
+    uds::FlashMemory flash(flashConfig);
+    if (!flash.load()) {
+        LOG_WARN("Flash resume state load failed; starting idle: %s", flash.lastError().c_str());
+    }
+
     diagnet::EventLoop loop;
     uds::UdsTcpServer server(loop, dids, dtcs,
                              config.getString("network", "bind_ip", "0.0.0.0"),
                              static_cast<std::uint16_t>(config.getInt("network", "port", 13400)),
                              serverConfig,
-                             static_cast<std::size_t>(config.getInt("network", "max_connections", 8)));
+                             static_cast<std::size_t>(config.getInt("network", "max_connections", 8)),
+                             {}, &flash);
     server.start();
     if (server.localPort() == 0) {
         return 1;

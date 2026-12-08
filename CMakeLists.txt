@@ -38,6 +38,8 @@ add_library(uds
     src/uds/did_store.cpp
     src/uds/dtc_store.cpp
     src/uds/security.cpp
+    src/uds/flash.cpp
+    src/uds/download_client.cpp
     src/uds/server.cpp
     src/uds/frame_codec.cpp
     src/uds/tcp_server.cpp
@@ -117,4 +119,11 @@ if(DIAGNET_BUILD_TESTS)
     target_link_libraries(m4_tests PRIVATE doip GTest::gtest GTest::gtest_main)
     target_compile_options(m4_tests PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME m4_tests COMMAND m4_tests)
+
+    add_executable(m3_tests
+        tests/test_flash.cpp
+    )
+    target_link_libraries(m3_tests PRIVATE uds GTest::gtest GTest::gtest_main)
+    target_compile_options(m3_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME m3_tests COMMAND m3_tests)
 endif()

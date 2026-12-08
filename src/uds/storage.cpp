@@ -13,18 +13,20 @@ namespace uds::storage {
 
 // 计算一段字节的CRC32，用于检查文件是否损坏
 // CRC32是一种32位的检错码：把任意长度的数据算成一个32位整数，收发双方各算一次，值不一致就说明数据在传输/存储中出错了
-std::uint32_t crc32(const Byte* data, std::size_t length) {
-    // ^：按位异或，两位相同为0，不同为1
-    // &：按位与，两位均为1为1，否则为0
-    std::uint32_t crc = 0xFFFFFFFFU;
+std::uint32_t crc32Update(std::uint32_t previous, const Byte* data, std::size_t length) {
+    // 去掉上一轮最终异或，续算后再恢复标准CRC32的外部表示。
+    std::uint32_t crc = previous ^ 0xFFFFFFFFU;
     for (std::size_t i = 0; i < length; ++i) {
         crc ^= data[i];
         for (int bit = 0; bit < 8; ++bit) {
-            // 1U是unsigned int类型的1
             crc = (crc >> 1) ^ ((crc & 1U) ? 0xEDB88320U : 0U);
         }
     }
     return crc ^ 0xFFFFFFFFU;
+}
+
+std::uint32_t crc32(const Byte* data, std::size_t length) { // 一次性计算
+    return crc32Update(0, data, length);
 }
 
 bool readFile(const std::string& path, Bytes& output, std::string& error) {
