@@ -21,6 +21,7 @@ Testing/
 # 编辑器、索引与临时文件
 .cache/
 .vscode/
+CMakeUserPresets.json
 .idea/
 compile_commands.json
 *.swp
