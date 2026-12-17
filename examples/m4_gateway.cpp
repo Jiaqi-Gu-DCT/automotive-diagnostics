@@ -63,7 +63,14 @@ int main(int argc, char** argv) {
     gatewayConfig.logicalAddress = static_cast<std::uint16_t>(config.getInt("doip", "gateway_address", 0));
     gatewayConfig.ethernetTarget = static_cast<std::uint16_t>(config.getInt("doip", "ethernet_target", 1));
     gatewayConfig.canTarget = static_cast<std::uint16_t>(config.getInt("doip", "can_target", 2));
-    gatewayConfig.testerAddresses = {static_cast<std::uint16_t>(config.getInt("doip", "tester_address", 3712))};
+    {
+        const auto testerBegin = static_cast<std::uint16_t>(config.getInt("doip", "tester_address", 3712));
+        const auto testerEnd = static_cast<std::uint16_t>(config.getInt("doip", "tester_address_end", testerBegin));
+        gatewayConfig.testerAddresses.clear();
+        for (std::uint32_t addr = testerBegin; addr <= testerEnd; ++addr) {
+            gatewayConfig.testerAddresses.insert(static_cast<std::uint16_t>(addr));
+        }
+    }
     gatewayConfig.inactivityTimeout = std::chrono::milliseconds(config.getInt("doip", "inactivity_timeout_ms", 5000));
     gatewayConfig.aliveResponseTimeout = std::chrono::milliseconds(config.getInt("doip", "alive_response_timeout_ms", 2000));
     gatewayConfig.canResponseTimeout = std::chrono::milliseconds(config.getInt("timeouts", "can_response_ms", 1500));
